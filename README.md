@@ -1,285 +1,165 @@
-# ⚔️ Web3 Real-Time Tic-Tac-Toe
+# Tic-Tac-Toe
 
-A decentralized multiplayer game featuring a **Hybrid Web3 Architecture**. This project leverages **Socket.io** and **Solidity Smart Contracts** on the Ethereum network for game verification.
+Play tic-tac-toe with a friend in your browser. Create a room, share the room code, and chat between turns. Each move is recorded on Ethereum's Sepolia test network.
 
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
-![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
-![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
-![Socket.io](https://img.shields.io/badge/Socket.io-black?logo=socketdotio&logoColor=white)
-![Ethereum](https://img.shields.io/badge/Ethereum-3C3C3D?logo=ethereum&logoColor=white)
+Every game has its own smart contract that maintains the board, enforces the rules, and determines the winner.
 
----
+**[Play online](https://tictactoe-smartcontract.netlify.app/)**
 
-## 🚀 Production Environment
-* **Frontend UI:** [tictactoe-smartcontract.netlify.app](https://tictactoe-smartcontract.netlify.app)
-* **Backend API:** [tictactoe-server-rooms.fly.dev](https://tictactoe-server-rooms.fly.dev)
----
+![Tic-tac-toe multiplayer game showing the board, connected players, and game chat](docs/images/tic-tac-toe.png)
 
-## 🎮 Getting Started (How to Play)
+## How to play
 
-(Recommended) To play with test ETH, ensure you have the **MetaMask** extension installed and your browser set to the **Sepolia Test Network**.
+Both players need a browser wallet such as [MetaMask](https://metamask.io/), a separate wallet address, and some Sepolia test ETH to cover transaction fees.
 
-### 1. Configure Your Wallet
-* **Network:** Switch MetaMask to the **Sepolia Test Network**.
-* **Gas:** You will need test ETH to sign moves. You can obtain some from a [Sepolia Faucet](https://sepoliafaucet.com/).
+You can obtain test ETH from one of the [Sepolia faucets listed on ethereum.org](https://ethereum.org/en/developers/docs/networks/#sepolia).
 
-### 2. Enter the Lobby
-1.  Navigate to the [Live Demo](https://tictactoe-smartcontract.netlify.app).
-2.  Connect your wallet and select your wallet account.
+### Start a game
 
-### 3. Matchmaking
-* **Create a Room:** Click **"Create Room"** to generate a unique 6-digit **Room Code** (e.g., `bf3a12`).
-* **Join a Room:** Paste your opponent's Room Code into the input field and click **"Join Room"**.
+1. Switch your wallet to the **Sepolia** test network.
+2. [Open the game](https://tictactoe-smartcontract.netlify.app/) and connect your wallet.
+3. Click **Create Room** and share the six-character room ID with your friend.
+4. Have your friend enter the room ID and click **Join Room**.
+5. Once both players have joined, the host clicks **Start Game** and approves the transaction to deploy the game contract.
 
-### 4. Gameplay & On-Chain Settlement
-1.  **Deployment:** The room creator initiates the **Smart Contract Deployment**. You must sign the transaction to deploy your specific game instance to the blockchain.
-2.  **Taking a Turn:** Click any empty square. This initiates a `makeMove` transaction via Ethers.js.
-3.  **Real-Time Sync:** While the block is mining, the UI will enter a **"Transacting"** state via Sockets to notify your opponent.
-4.  **Finality:** Once the transaction is confirmed, the board updates globally.
+The host plays X and moves first.
 
-## 🏗️ Technical Architecture
+### Take a turn
 
-### 1. The Real-Time Layer (Socket.io)
-The backend, hosted on **Fly.io**, manages the server chat rooms and game updates.
+Select an empty square and click **Submit Move**. Approve the transaction in your wallet. The board updates for both players once the network confirms your move.
 
-* **Room Management:** Matchmaking via unique Hex IDs.
+Get three marks in a row, column, or diagonal to win. If the board fills up without a winner, the game ends in a draw.
 
-```javascript
-function handleCreateRoom(socket, data) {
-    const roomId = crypto.randomBytes(3).toString('hex');
-    const { userAddress } = data;
+You can chat with your opponent while waiting for transactions to confirm.
 
-    const room = {
-        creator: userAddress,
-        joiner: null,
-        status: 'WAITING',
-        creatorSocketId: socket.id,
-        joinerSocketId: null,
-        gameContractAddress: null
-    };
+### Play again
 
-    rooms[ roomId ] = room;
+After a win, the losing player can click **Restart Game** to begin another round. After a draw, player O can restart.
 
-    socket.join(roomId);
-    socket.emit('roomCreated', { roomId, creator: userAddress });
-    const message = `[SYSTEM]: Room ${roomId} created. Waiting for opponent to join...`;
+The player who restarts moves first.
 
-    io.to(roomId).emit('announcement', { sender: 'SYSTEM', message, timestamp: Date.now() });
-}
+Keep the game open until you finish. If either player disconnects, the room returns to the lobby and the current match cannot be resumed through the interface.
+
+## Architecture and design decisions
+
+The application combines a React frontend, a Node.js multiplayer server, and Solidity smart contracts. Each component handles a different part of the game.
+
+### Multiplayer and communication
+
+The [Socket.IO server](https://github.com/usr1l/tic-tac-toe-js/blob/main/tictactoe-server/server.js) manages rooms, player connections, chat messages, and game updates.
+
+Keeping these interactions off-chain allows players to join rooms and exchange messages immediately, without submitting blockchain transactions.
+
+### Game state and validation
+
+When the host starts a game, the [factory contract](https://github.com/usr1l/tic-tac-toe-js/blob/main/contracts/TicTacToeFactory.sol) deploys a new instance of the [TicTacToe contract](https://github.com/usr1l/tic-tac-toe-js/blob/main/contracts/TicTacToe.sol).
+
+Each instance maintains its own board, player addresses, turn order, and result. The contract checks every move against the rules before updating the board.
+
+Players can reuse the same contract for subsequent rounds, avoiding the cost of deploying a new contract for every rematch.
+
+### What happens when you make a move?
+
+Consider the board in the screenshot above. X can win by playing the bottom-middle square.
+
+1. The React client calls `makeMove(2, 1)` through ethers.js.
+2. The contract checks that the game is active, it is X's turn, and the square is empty.
+3. The contract places X on the board, detects the completed bottom row, and records the winner.
+4. Once the transaction confirms, the client reads the updated board and result from the contract.
+5. The Socket.IO server relays the update to both players.
+
+The contract determines which moves are valid. The multiplayer server relies on the submitting client to report the confirmed board state.
+
+This design allows players to chat and receive status updates while a transaction is pending. The tradeoff is that every move requires wallet approval, a transaction fee, and network confirmation.
+
+### Technology stack
+
+| Component | Technology |
+|---|---|
+| Frontend | React, Vite, JavaScript |
+| Multiplayer server | Node.js, Express, Socket.IO |
+| Smart contracts | Solidity |
+| Blockchain integration | ethers.js |
+| Development and testing | Hardhat, Mocha, Chai |
+| Network | Ethereum Sepolia |
+| Hosting | Netlify, Fly.io |
+
+## Local development
+
+### Prerequisites
+
+- Node.js 22.12 or later in the 22.x series
+- npm
+- A browser wallet with access to Sepolia
+
+### Installation
+
+Clone the repository and install the frontend and server dependencies.
+
+```bash
+git clone https://github.com/usr1l/tic-tac-toe-js.git
+cd tic-tac-toe-js
+
+npm ci --prefix tictactoe-server
+npm ci --prefix tictactoe-frontend
 ```
 
-* **Instant Synchronization:** Move broadcasting and real-time chat.
-```javascript
-io.on('connection', socket => {
-    socket.on('createRoom', data => handleCreateRoom(socket, data));
-    socket.on('joinRoom', data => handleJoinRoom(socket, data));
-    socket.on('startGame', data => handleStartGame(socket, data));
-    socket.on('chatMessage', data => handleChatMessage(socket, data));
-    socket.on('deployFail', data => handleDeployFail(socket, data));
-    socket.on('deploySuccess', data => handleDeploySuccess(socket, data));
-    socket.on('submitMove', data => handleSubmitMove(socket, data));
-    socket.on('moveFail', data => handleMoveFail(socket, data));
-    socket.on('moveSuccess', data => handleMoveSuccess(socket, data));
-    socket.on('restartGame', data => handleRestartGame(socket, data));
-    socket.on('leaveRoom', data => handleLeaveRoom(socket, data));
-    socket.on('transacting', data => handleTransacting(socket, data));
-    socket.on('disconnecting', () => {
-        const joinedRooms = Array.from(socket.rooms);
-        const gameRoomId = joinedRooms.find(id => rooms[ id ]);
-        if (gameRoomId) {
-            const room = rooms[ gameRoomId ];
-            const isCreator = room.creatorSocketId === socket.id;
-            handleLeaveRoom(socket, { roomId: gameRoomId, isCreator });
-        }
-    });
-})
-```
-### 2. The Trust & Settlement Layer (Solidity/EVM)
-The blockchain serves as a validator. While the frontend provides a reactive simulation of the game, the **Smart Contract Factory** governs the absolute truth:
-* **Initialization:** The `TicTacToeFactory` contract binds player addresses to a unique, deployed contract instance.
+### Start the multiplayer server
 
-* **On-Chain Validation:** The contract re-verifies every move submitted via `handleMakeMove()`. It enforces turn-based execution and validates winning patterns directly on the EVM, making the game immune to client-side code manipulation.
-
-```javascript
-export default function Lobby() {
-
-    ...
-
-    const handleMakeMove = async (r, c) => {
-        if (gameStatus !== 'ACTIVE' || !gameAddress || !gameContract) {
-            addChatMessage({ sender: 'SYSTEM', message: '[ERROR]: Game is not active or contract not ready.', timestamp: Date.now() });
-            return;
-        };
-        socket.emit('transacting', { roomId });
-        socket.emit('submitMove', { roomId, r, c, walletAddress });
-        try {
-            // this calls the contract from the smart contract
-            const tx = await gameContract.makeMove(r, c);
-            // this waits for the transaction to be mined
-            await tx.wait();
-
-            const nextPlayer = await gameContract.nextPlayer();
-            const board = await gameContract.getBoardState();
-            const newBoard = board.map(row =>
-                row.map(cell => Number(cell))
-            );
-
-            let winner = null;
-            const isGameOver = await gameContract.isGameOver();
-
-            if (isGameOver) {
-                winner = await gameContract.winner();
-            };
-
-            socket.emit('moveSuccess', { roomId, r, c, walletAddress, nextPlayer, newBoard, winner });
-        } catch (e) {
-            socket.emit('moveFail', { roomId });
-            setGameStatus('ACTIVE');
-            return false;
-        };
-    };
-
-    ...
-
-};
+```bash
+npm start --prefix tictactoe-server
 ```
 
-* **Immutable Result Settlement:** Once a terminal state (Win/Draw) is reached, the result is permanently etched into the ledger, providing a transparent and verifiable match history.
+The server listens on port `5001` by default.
 
----
+### Start the frontend
 
-## 📜 Smart Contract Overview
+In a second terminal, from the repository root, run:
 
-The core logic of the game uses a Smart Contract Factory.
-
-```solidity
-contract TicTacToeFactory {
-    address[] public deployedGames;
-
-    event GameCreated(address gameAddress, address playerX, address playerO);
-
-    function createNewGame(address payable _playerO) public {
-        require(msg.sender != _playerO, "Can't play against yourself.");
-
-        TicTacToe newGame = new TicTacToe();
-        newGame.initialize(payable (msg.sender), _playerO);
-
-        deployedGames.push(address(newGame));
-        emit GameCreated(address(newGame), msg.sender, _playerO);
-    }
-}
-
-contract TicTacToe {
-
-    ...
-
-    function initialize(address payable _playerX, address payable _playerO) public {
-        require(playerX == address(0), "Game already initialized");
-        playerX = _playerX;
-
-        require(_playerO != playerX, "Other player must use a different address");
-        playerO = _playerO;
-
-        nextPlayer = playerX;
-        isGameOver = false;
-
-        // points to this contract address
-        emit GameStarted(address(this), playerX, playerO);
-    }
-}
-```
-### Contract Details
-| Feature | Implementation |
-| :--- | :--- |
-| **Factory Contract** | Manages the deployment of new individual game sessions. |
-| **Game Contract** | Stores the 3x3 grid state and validates `nextPlayer` logic. |
-| **Language** | Solidity ^0.8.19 |
-| **Provider** | Ethers.js v6 |
-
-### Core Functions
-* `createNewGame(address opponent)`: Triggered by the room creator to deploy a new game instance.
-* `makeMove(uint8 row, uint8 col)`: Validates turn-based logic and updates the on-chain board state.
-```solidity
-    function makeMove(uint8 row, uint8 col) public {
-        // ensure the game is not over yet
-        require(!isGameOver, "The game is over.");
-
-        // ensure that only the current player can move
-        require(msg.sender == nextPlayer, "It's not your turn.");
-
-        // ensure coordinates (player moves) are valid and within bounds
-        require(row < 3 && col < 3, "Invalid row or column placement");
-
-        // ensure the selected cell is empty
-        require(board[row][col] == 0, "Cell is already taken.");
-
-        // execute the move
-        if (msg.sender == playerX) {
-            board[row][col] = 1;
-        } else {
-            board[row][col] = 2;
-        }
-
-        // update the gamestate
-        checkWin();
-        if (!isGameOver) switchTurn();
-    }
-```
-* `isGameOver()`: Checks for winning patterns or stalemates.
-```solidity
-    function checkWin() private {
-        // find the marker of the player who just made a move
-        uint8 marker;
-        if (msg.sender == playerX) {
-            marker = 1;
-        } else {
-            marker = 2;
-        }
-
-
-        // check for rows, columns, and diagonals win condition
-        for (uint8 i = 0; i < 3; i++) {
-            if (board[i][0] == marker && board[i][1] == marker && board[i][2] == marker) {
-                return endGameWithWinner();
-            }
-            if (board[0][i] == marker && board[1][i] == marker && board[2][i] == marker) {
-                return endGameWithWinner();
-            }
-        }
-        if (board[0][0] == marker && board[1][1] == marker && board[2][2] == marker) {
-            return endGameWithWinner();
-        } else if (board[0][2] == marker && board[1][1] == marker && board[2][0] == marker) {
-            return endGameWithWinner();
-        }
-
-        // check for draw condition (all cells filled but no winner)
-        uint8 filledCells = 0;
-        for (uint8 i = 0; i < board.length; i++) {
-            for (uint8 j = 0; j < board[i].length; j++) {
-                if (board[i][j] != 0) filledCells++;
-            }
-        }
-        // if all cells are filled, end the game
-        if (filledCells == 9) {
-            isGameOver = true;
-            winner = address(0);
-            emit GameEnded(winner);
-        }
-    }
+```bash
+npm run dev --prefix tictactoe-frontend
 ```
 
----
+Open [localhost:5173](http://localhost:5173) in your browser.
 
-## 🌐 Deployment Infrastructure
+The frontend and multiplayer server now run locally. The application still connects to the deployed Sepolia factory contract.
 
-### Backend (Fly.io)
-The Node.js server is containerized and scaled on Fly.io's global edge network.
+To test both sides of a match on one computer, use two browser profiles with different wallet addresses.
 
-### Frontend (Netlify)
-The React application is deployed as a static site with continuous integration.
+## Testing
 
+The [smart contract test suite](https://github.com/usr1l/tic-tac-toe-js/blob/main/test/TicTacToe.cjs) covers:
 
----
+- Player assignment and board initialization
+- Preventing players from playing against themselves
+- Move validation and turn progression
+- Occupied squares
+- Win detection
+- Full-board game completion
+- Restarting a game and resetting the board
 
-## 📄 License
-Distributed under the MIT License.
+Install the contract dependencies from the repository root.
+
+```bash
+npm ci
+```
+
+Run the tests against Hardhat's local network.
+
+```bash
+PRIVATE_KEY="$(openssl rand -hex 32)" npx hardhat test --network hardhat
+```
+
+The current Hardhat configuration requires a private key during initialization, even when running locally. This command generates a temporary key for the test process using OpenSSL and a POSIX-compatible shell.
+
+The tests require no Sepolia ETH or funded wallet.
+
+Expected result:
+
+```text
+8 passing
+```
+
+## License
+
+The [Solidity contracts](https://github.com/usr1l/tic-tac-toe-js/tree/main/contracts) declare the MIT license. The [multiplayer server](https://github.com/usr1l/tic-tac-toe-js/blob/main/tictactoe-server/package.json) declares the ISC license.
